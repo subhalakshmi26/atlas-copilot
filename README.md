@@ -43,8 +43,12 @@ Check code style:
 uv run ruff check .
 ```
 
-The current scaffold has existing Ruff findings in `cli.py` and its unit test;
-resolve them as part of implementation before expecting this check to pass.
+Format code and verify formatting:
+
+```powershell
+uv run ruff format .
+uv run ruff format --check .
+```
 
 ## Project layout
 
@@ -91,3 +95,39 @@ descriptions match the code.
 - Before opening a pull request, run `uv run pytest` and `uv run ruff check .`.
 - Update the architecture section when a change introduces or alters a
   component, integration, or data flow.
+
+### Git workflow
+
+If you have not cloned the repository yet:
+
+```powershell
+git clone https://github.com/subhalakshmi26/atlas-copilot.git
+Set-Location atlas-copilot
+```
+
+For day-to-day work, start by checking your branch and getting its latest
+changes:
+
+```powershell
+git status
+git pull
+```
+
+After making and testing changes, stage them, commit, and push:
+
+```powershell
+git status
+git add .
+git commit -m "Describe your change"
+git push
+```
+
+For a new branch's first push, set its upstream so later pushes can use plain
+`git push`:
+
+```powershell
+git push -u origin <branch-name>
+```
+
+Use `git status` to review what will be committed. To stage only selected files,
+replace `git add .` with paths such as `git add README.md`.
