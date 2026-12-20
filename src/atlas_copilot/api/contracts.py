@@ -57,3 +57,10 @@ class DocumentsResponse(BaseModel):
     offset: int
     limit: int
     documents: list[DocumentResponse]
+
+class SummarizeRequest(BaseModel):
+    """Request contract for support-ticket summarization."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    ticket_text: str = Field(min_length=10, max_length=10000)

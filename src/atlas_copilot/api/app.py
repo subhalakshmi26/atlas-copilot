@@ -9,18 +9,31 @@ from atlas_copilot.api.contracts import (
     HealthResponse,
     IngestRequest,
     IngestResponse,
+    SummarizeRequest,
 )
 from atlas_copilot.api.service import IngestionService
+from atlas_copilot.llm.config import LLMSettings
+from atlas_copilot.llm.openai_provider import OpenAIProvider
+from atlas_copilot.llm.schemas import TicketSummary
+from atlas_copilot.llm.service import (
+    LLMCostLimitError,
+    LLMProviderError,
+    LLMService,
+)
+from atlas_copilot.llm.telemetry import LLMTelemetry
 
 
-def create_app(service: IngestionService | None = None) -> FastAPI:
+def create_app(
+    service: IngestionService | None = None,
+    llm_service: LLMService | None = None,
+) -> FastAPI:
     """Create an API application with injectable service dependencies."""
 
     application = FastAPI(
         title="Atlas Copilot API",
         description=(
-            "Asynchronous HTTP service for ingesting and browsing "
-            "normalized support and knowledge records."
+            "Asynchronous HTTP service for ingesting, browsing, "
+            "and summarizing support and knowledge records."
         ),
         version="0.1.0",
         openapi_url="/openapi.json",
@@ -28,9 +41,29 @@ def create_app(service: IngestionService | None = None) -> FastAPI:
         redoc_url="/redoc",
     )
 
+    # Initialize the ingestion service.
     application.state.ingestion_service = (
         service if service is not None else IngestionService()
     )
+
+    # Initialize the LLM service when an API key is configured.
+    if llm_service is None:
+        settings = LLMSettings.from_env()
+
+        if settings.api_key:
+            provider = OpenAIProvider(
+                api_key=settings.api_key,
+                model=settings.model,
+            )
+            telemetry = LLMTelemetry(settings.telemetry_db)
+
+            llm_service = LLMService(
+                provider=provider,
+                settings=settings,
+                telemetry=telemetry,
+            )
+
+    application.state.llm_service = llm_service
 
     @application.get(
         "/health",
@@ -124,6 +157,50 @@ def create_app(service: IngestionService | None = None) -> FastAPI:
                 DocumentResponse.model_validate(item) for item in items
             ],
         )
+
+    @application.post(
+        "/summarize",
+        response_model=TicketSummary,
+        tags=["llm"],
+        summary="Summarize and classify a support ticket",
+    )
+    async def summarize(request: SummarizeRequest) -> TicketSummary:
+        configured_llm_service: LLMService | None = (
+            application.state.llm_service
+        )
+
+        if configured_llm_service is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "LLM service is not configured. "
+                    "Set OPENAI_API_KEY."
+                ),
+            )
+
+        try:
+            result = await configured_llm_service.summarize(
+                request.ticket_text
+            )
+            return result.output
+
+        except LLMCostLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="The request exceeds the configured LLM cost limit.",
+            ) from exc
+
+        except LLMProviderError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The LLM provider could not complete the request.",
+            ) from exc
+
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
 
     return application
 
