@@ -123,7 +123,11 @@ Provides the intended boundary for AI agent behavior and orchestration.
 
 **API (`api/`)**
 
-Provides the intended boundary for application service interfaces and external integrations.
+Provides the FastAPI HTTP service for asynchronous ingestion and document retrieval.
+
+- `app.py` exposes health, ingestion, and document listing endpoints.
+- `contracts.py` defines validated Pydantic request and response models.
+- `service.py` coordinates asynchronous ingestion, bounded concurrency, retry handling, and in-memory document storage.
 
 **Core (`core/`)**
 
@@ -320,6 +324,79 @@ Implemented ingestion from three heterogeneous sources:
 - Verified successful ingestion from all three sources.
 - Verified local ingestion continues when REST requests fail.
 - Used mocked HTTP responses to keep integration tests deterministic.
+
+## Day 4 — Async Python and Service Layer
+
+### FastAPI Service
+
+Implemented an asynchronous FastAPI application exposing the Atlas Copilot ingestion pipeline through HTTP endpoints.
+
+Available endpoints:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Service health check |
+| POST | `/ingest` | Ingest Markdown or CSV sources |
+| GET | `/documents` | Retrieve normalized documents with filtering and pagination |
+| GET | `/docs` | Interactive Swagger API documentation |
+| GET | `/openapi.json` | OpenAPI schema |
+
+### Request and Response Contracts
+
+- Added Pydantic request and response models.
+- Rejected unexpected request fields.
+- Added pagination validation and record-type filtering.
+- Published the OpenAPI specification.
+
+### Asynchronous Service Layer
+
+- Used `asyncio.to_thread` to execute blocking ingestion outside the event loop.
+- Added semaphore-based bounded concurrency.
+- Added asynchronous retry handling with exponential backoff for transient network failures.
+- Added asynchronous locking for document storage and retrieval.
+
+### Testing
+
+- Added API endpoint and contract tests.
+- Added retry behavior and service configuration tests.
+- Tested Markdown ingestion through the HTTP API.
+- Verified document filtering and pagination.
+
+### Docker Deployment
+
+- Added a Python 3.13 slim-based Docker image.
+- Configured a non-root application user.
+- Added a Docker health check.
+- Exposed the API on port 8000.
+
+Build and run:
+
+```powershell
+docker build -t atlas-copilot:day4 .
+docker run --rm -d --name atlas-copilot-day4 -p 8000:8000 atlas-copilot:day4
+```
+
+Verify the service:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/health
+```
+
+Stop the container:
+
+```powershell
+docker stop atlas-copilot-day4
+```
+
+### Day 4 Verification Results
+
+- Automated tests: 143 passed.
+- Code coverage: 98.68%.
+- Ruff: Passed.
+- MyPy: Passed across 22 source files.
+- Docker image: Built successfully.
+- Container health check: Healthy.
+- HTTP health endpoint: Verified successfully.
 
 ## Contributing
 
