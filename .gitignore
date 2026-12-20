@@ -12,3 +12,12 @@ wheels/
 # Test coverage
 .coverage
 htmlcov/
+# Environment configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Python and test tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

@@ -1,27 +1,22 @@
 # Atlas Copilot
 
-Atlas Copilot is an enterprise support-and-knowledge copilot. The repository is
-currently an early Python package scaffold; the application architecture and
-runtime integrations are still to be documented.
+Atlas Copilot is an enterprise support-and-knowledge copilot designed to ingest, validate, normalize, and organize knowledge documents and support ticket data for downstream AI-powered workflows.
 
 ## Requirements
 
 - Python 3.13 or newer
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) for environment
-  and dependency management
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) for environment and dependency management
 
 ## Setup
 
-From the repository root, install Python 3.13 if it is not already available,
-then create the project environment and install its dependencies:
+From the repository root:
 
 ```powershell
 uv python install 3.13
 uv sync
 ```
 
-`uv sync` creates `.venv` and installs the project plus its development tools.
-You do not need to activate the virtual environment when using `uv run`.
+`uv sync` creates `.venv` and installs the project and its development dependencies. You do not need to activate the virtual environment when using `uv run`.
 
 ## Common commands
 
@@ -31,10 +26,16 @@ Run the CLI version check:
 uv run atlas-copilot --version
 ```
 
-Run the test suite:
+Run all tests:
 
 ```powershell
 uv run pytest
+```
+
+Run tests without coverage:
+
+```powershell
+uv run pytest --no-cov
 ```
 
 Check code style:
@@ -43,101 +44,219 @@ Check code style:
 uv run ruff check .
 ```
 
-Format code and verify formatting:
+Format code:
 
 ```powershell
 uv run ruff format .
+```
+
+Check formatting:
+
+```powershell
 uv run ruff format --check .
 ```
+
+Run strict type checking:
+
+```powershell
+uv run mypy src
+```
+
+## Architecture
+
+### Overview
+
+Atlas Copilot uses a modular architecture that separates domain models, ingestion, application logic, and external interfaces.
+
+The ingestion layer collects information from heterogeneous sources, validates incoming data, and converts it into a common record format.
+
+### Ingestion data flow
+
+```text
+              Knowledge Sources
+                     |
+        +------------+------------+
+        |            |            |
+     Markdown       CSV       REST API
+        |            |            |
+        v            v            v
+  Markdown Loader  CSV Loader  REST Loader
+        |            |            |
+        +------------+------------+
+                     |
+              Pydantic Validation
+                     |
+                     v
+             Ingestion Pipeline
+                     |
+                     v
+             Normalized Corpus
+                     |
+                     v
+             Quality Assessment
+                     |
+                     v
+           Downstream AI Workflows
+```
+
+### Component responsibilities
+
+**Models (`models/`)**
+
+Contains strongly typed domain objects such as tickets, documents, answers, and agent execution records. These models define the core application data structures.
+
+**Ingestion (`ingestion/`)**
+
+Responsible for collecting and normalizing external knowledge and support ticket data.
+
+- `markdown_loader.py` recursively loads Markdown knowledge documents.
+- `csv_loader.py` reads CSV support ticket exports and handles malformed rows.
+- `rest_loader.py` retrieves paginated ticket records from REST APIs and handles retries and request failures.
+- `schemas.py` defines Pydantic input schemas and validates incoming records.
+- `config.py` manages ingestion settings and environment-based configuration.
+- `pipeline.py` coordinates the available loaders and produces a unified corpus.
+- `quality.py` assesses record counts, duplicate identifiers, empty content, and ingestion errors.
+
+**Agents (`agents/`)**
+
+Provides the intended boundary for AI agent behavior and orchestration.
+
+**API (`api/`)**
+
+Provides the intended boundary for application service interfaces and external integrations.
+
+**Core (`core/`)**
+
+Holds shared application functionality.
+
+**CLI (`cli.py`)**
+
+Provides the command-line entry point.
+
+### Normalized record format
+
+The ingestion pipeline converts documents and tickets into a common `IngestionRecord` schema.
+
+Each record contains:
+
+- `record_id`: Unique source record identifier.
+- `record_type`: Document or ticket.
+- `title`: Record title.
+- `content`: Document content or ticket description.
+- `source`: Origin of the record.
+- `metadata`: Additional source-specific information.
+
+This common structure allows downstream application and AI components to work with different source types consistently.
+
+### Configuration and secrets
+
+REST ingestion settings are loaded from environment variables.
+
+Supported variables:
+
+| Variable | Purpose |
+|---|---|
+| `ATLAS_REST_API_URL` | REST API endpoint |
+| `ATLAS_REST_API_KEY` | Optional API key |
+| `ATLAS_REST_TIMEOUT` | Request timeout |
+| `ATLAS_REST_MAX_RETRIES` | Maximum retry attempts |
+| `ATLAS_REST_BACKOFF_FACTOR` | Retry backoff factor |
+| `ATLAS_REST_MAX_PAGES` | Maximum pages to retrieve |
+
+Use `.env.example` as a configuration reference. Do not commit actual secrets or private environment files.
+
+### Error handling and reliability
+
+- Incoming records are validated before normalization.
+- Invalid CSV rows and malformed API records are reported without discarding valid records.
+- REST requests support timeouts, retries, and backoff for transient failures.
+- REST failures do not prevent successful local Markdown and CSV ingestion.
+- Logging provides diagnostic information for ingestion failures.
+
+### Corpus quality assessment
+
+The quality assessment reports:
+
+- Total normalized records.
+- Document and ticket counts.
+- Counts grouped by source.
+- Duplicate record identifiers.
+- Empty content identifiers.
+- Number of ingestion errors.
+- Overall corpus validity.
+
+An ingestion error is reported separately from corpus validity, allowing a partially ingested corpus to remain usable when its records pass quality checks.
+
+## Practical ingestion example
+
+The following example runs the pipeline with Markdown, CSV, and REST sources:
+
+```python
+from pathlib import Path
+
+from atlas_copilot.ingestion.pipeline import run_ingestion
+from atlas_copilot.ingestion.quality import assess_corpus
+
+result = run_ingestion(
+    markdown_directory=Path("data/knowledge"),
+    csv_file=Path("data/support_tickets.csv"),
+)
+
+report = assess_corpus(result.records, result.errors)
+
+print("Records:", report.total_records)
+print("Documents:", report.document_count)
+print("Tickets:", report.ticket_count)
+print("Source counts:", report.source_counts)
+print("Valid corpus:", report.is_valid)
+print("Errors:", result.errors)
+```
+
+REST ingestion is enabled when `ATLAS_REST_API_URL` is configured in the environment.
 
 ## Project layout
 
 ```text
-src/atlas_copilot/
-├── cli.py                 # Command-line entry point
-├── agents/                # Agent behavior and orchestration
-├── api/                   # External API or service interface
-├── core/                  # Shared application logic
-├── ingestion/             # Knowledge and document ingestion
-└── models/                # Domain and data models
+src/
+  atlas_copilot/
+    agents/
+    api/
+    core/
+    ingestion/
+      config.py
+      csv_loader.py
+      markdown_loader.py
+      pipeline.py
+      quality.py
+      rest_loader.py
+      schemas.py
+    models/
+    cli.py
+
 tests/
-├── integration/           # Tests spanning components or external boundaries
-└── unit/                  # Focused tests for individual units
+  fixtures/
+  integration/
+    test_ingestion_pipeline.py
+  unit/
 ```
 
-The package folders and test directories are scaffolding. Treat the descriptions
-above as intended areas of responsibility, not as a description of completed
-implementation.
+## Testing and quality gates
 
-## Architecture
-
-> **Architecture placeholder:** complete this section as components and data
-> flows are implemented. Do not treat the suggested boundaries below as a
-> finalized design.
-
-When documenting the architecture, include:
-
-1. A component/data-flow diagram showing the entry points, ingestion path,
-   agent or application logic, and any persistence or external services.
-2. The responsibility and public interfaces of each package under
-   `src/atlas_copilot/`.
-3. Where configuration and secrets come from, and how errors and logs are
-   handled.
-4. Important dependency boundaries and the decisions reviewers should preserve.
-
-Update this section alongside architectural changes so that diagrams and
-descriptions match the code.
-
-## Contributing
-
-- Keep application code under `src/atlas_copilot/` and tests under `tests/`.
-- Add or update tests when changing behavior.
-- Before opening a pull request, run `uv run pytest` and `uv run ruff check .`.
-- Update the architecture section when a change introduces or alters a
-  component, integration, or data flow.
-
-### Git workflow
-
-If you have not cloned the repository yet:
+Run the complete verification suite before submitting changes:
 
 ```powershell
-git clone https://github.com/subhalakshmi26/atlas-copilot.git
-Set-Location atlas-copilot
+uv run pytest
+uv run mypy src
+uv run ruff check .
 ```
 
-For day-to-day work, start by checking your branch and getting its latest
-changes:
-
-```powershell
-git status
-git pull
-```
-
-After making and testing changes, stage them, commit, and push:
-
-```powershell
-git status
-git add .
-git commit -m "Describe your change"
-git push
-```
-
-For a new branch's first push, set its upstream so later pushes can use plain
-`git push`:
-
-```powershell
-git push -u origin <branch-name>
-```
-
-Use `git status` to review what will be committed. To stage only selected files,
-replace `git add .` with paths such as `git add README.md`.
-
+Integration tests use temporary files and mocked HTTP responses to verify the complete ingestion flow without requiring a live external REST service.
 
 ## Day 2 — Domain Models and Quality Gate
 
 ### Domain Models
 
-Implemented strongly typed domain models for Atlas Copilot:
+Implemented strongly typed domain models:
 
 - **Ticket:** Support ticket with status, priority, and tags.
 - **Document:** Knowledge document with immutable metadata.
@@ -159,8 +278,7 @@ Implemented strongly typed domain models for Atlas Copilot:
 
 ### Testing and Quality Gates
 
-- Added unit tests for valid and invalid domain model inputs.
-- Added exception hierarchy tests.
+- Added unit tests for domain models and exception handling.
 - Added CLI tests.
 - Configured pytest coverage threshold at 80%.
 - Configured strict MyPy type checking.
@@ -168,7 +286,67 @@ Implemented strongly typed domain models for Atlas Copilot:
 
 ### Validation Results
 
-- Unit tests: 51 passed
-- Code coverage: 98.40%
-- MyPy: Passed
-- Ruff: Final verification before submission - completed
+- Unit tests: 51 passed.
+- Code coverage: 98.40%.
+- MyPy: Passed.
+- Ruff: Passed.
+
+## Day 3 — Data and API Plumbing
+
+### Multi-source ingestion
+
+Implemented ingestion from three heterogeneous sources:
+
+- Markdown knowledge documents.
+- CSV support ticket exports.
+- Paginated REST API ticket records.
+
+### Normalization and validation
+
+- Added Pydantic schemas for incoming records.
+- Normalized documents and tickets into a common ingestion record.
+- Added source-level counts and error reporting.
+- Added corpus quality assessment for duplicate identifiers and empty content.
+
+### Reliability and configuration
+
+- Added environment-based REST configuration.
+- Added REST timeout and retry handling.
+- Added support for partial ingestion when an external source fails.
+- Kept credentials out of source control.
+
+### Integration testing
+
+- Verified successful ingestion from all three sources.
+- Verified local ingestion continues when REST requests fail.
+- Used mocked HTTP responses to keep integration tests deterministic.
+
+## Contributing
+
+- Keep application code under `src/atlas_copilot/`.
+- Keep tests under `tests/`.
+- Add or update tests when changing behavior.
+- Update architecture documentation when introducing components or changing data flows.
+- Run the complete test and quality checks before opening a pull request.
+
+### Git workflow
+
+Check the current branch and working tree:
+
+```powershell
+git status
+```
+
+Stage and commit changes:
+
+```powershell
+git add .
+git commit -m "feat: complete day 3 ingestion pipeline"
+git push
+```
+
+For the first push of a new branch:
+
+```powershell
+git push -u origin <branch-name>
+```

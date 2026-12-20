@@ -1,0 +1,5 @@
+ticket_id,title,description,status,priority,tags
+TKT-001,Login issue,User cannot log in,OPEN,HIGH,login;authentication
+TKT-002,Payment failure,Payment is not processing,IN_PROGRESS,URGENT,payment;billing
+TKT-003,Password reset,User needs password reset,RESOLVED,MEDIUM,account;password
+TKT-004,Slow application,Application response is slow,OPEN,LOW,performance

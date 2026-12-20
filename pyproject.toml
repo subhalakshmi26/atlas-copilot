@@ -5,7 +5,10 @@ version = "0.1.0"
 description = "Enterprise support-and-knowledge copilot"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+]
 
 [project.scripts]
 atlas-copilot = "atlas_copilot.cli:main"
